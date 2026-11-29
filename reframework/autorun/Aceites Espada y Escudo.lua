@@ -19,9 +19,9 @@ local cfg = {
     duracion = 120,          -- segundos
     afinidad = 30,           -- +% de afinidad
     destructor = 1.2,        -- multiplicador de tambaleo/rotura
-    destructor_ko = 5,       -- KO que añade el destructor a los golpes de espada en la cabeza
-    ko = 4,                  -- KO añadido por golpe (aceite resistencia)
-    agotamiento = 4,         -- agotamiento añadido por golpe (aceite resistencia)
+    res_ko = 2.5,            -- aceite resistencia: KO en cada corte de espada a la cabeza
+    res_agotamiento = 2,     -- aceite resistencia: agotamiento añadido por golpe
+    res_duracion = 60,       -- aceite resistencia: segundos (la mitad que los demás)
     solo_mision = false,     -- true = solo se abre dentro de una misión
     invertir_y = false,      -- si arriba/abajo del stick salen al revés en la rueda
     informe_auto = false,    -- true = guarda el informe de diagnóstico solo tras 8 golpes
@@ -146,11 +146,13 @@ local function actualizar_caos(p)
     end
 end
 
+local function duracion_de(id) return id == "resistencia" and cfg.res_duracion or cfg.duracion end
+
 local function usar(id)
     if (usos[id] or 0) <= 0 then return "No te quedan" end
     usos[id] = usos[id] - 1
     for _, a in ipairs(MENU) do fin[a.id] = 0 end   -- solo un aceite normal a la vez: el nuevo sustituye al anterior
-    fin[id] = os.clock() + cfg.duracion
+    fin[id] = os.clock() + duracion_de(id)
     return nil
 end
 
@@ -220,27 +222,26 @@ local function en_golpe(info)
             if ok and type(v) == "number" then info:set_field(n, v * mult) end
         end
         diag.destructor = (#campos_rotura > 0) or "no encontré campos de tambaleo/rotura"
-        -- KO en los cortes a la cabeza (el escudo ya hace KO por su cuenta)
+    end
+
+    -- aceite resistencia: agotamiento en todos los golpes y KO en los cortes de espada a la cabeza
+    -- (el escudo ya hace KO por su cuenta, así que a sus golpes no se les suma)
+    local fr = fuerza("resistencia")
+    if fr > 0 then
+        if campo_agot then
+            local ok, v = pcall(info.get_field, info, campo_agot)
+            if ok and type(v) == "number" then info:set_field(campo_agot, v + cfg.res_agotamiento * fr) end
+        end
         if campo_stun and campo_cabeza then
             local okh, cabeza = pcall(info.get_field, info, campo_cabeza)
             local oks, st = pcall(info.get_field, info, campo_stun)
             if okh and cabeza and oks and type(st) == "number" and st <= 0 then
-                info:set_field(campo_stun, cfg.destructor_ko * fd)
-                muestra.ko_destructor = true
+                info:set_field(campo_stun, cfg.res_ko * fr)
+                muestra.ko_resistencia = true
             end
         end
-    end
-
-    local fr = fuerza("resistencia")
-    if fr > 0 then
-        for _, par in ipairs({ { campo_stun, cfg.ko }, { campo_agot, cfg.agotamiento } }) do
-            if par[1] then
-                local ok, v = pcall(info.get_field, info, par[1])
-                if ok and type(v) == "number" then info:set_field(par[1], v + par[2] * fr) end
-            end
-        end
-        diag.resistencia = (campo_stun and campo_agot) and true
-            or ("KO: " .. (campo_stun and "sí" or "no") .. ", agotamiento: " .. (campo_agot and "sí" or "no"))
+        diag.resistencia = (campo_stun and campo_agot and campo_cabeza) and true
+            or ("KO: " .. (campo_stun and campo_cabeza and "sí" or "no") .. ", agotamiento: " .. (campo_agot and "sí" or "no"))
     end
 
     -- aceite afinidad: tirada propia de crítico
@@ -494,8 +495,8 @@ local COLOR_ACEITE = {
 }
 local EFECTO = {
     afinidad = function(f) return "+" .. cfg.afinidad * f .. "% afinidad" end,
-    destructor = function(f) return "Tambaleo x" .. string.format("%.1f", 1 + (cfg.destructor - 1) * f) .. " y KO en la cabeza" end,
-    resistencia = function(f) return "Agotamiento y KO +" .. math.floor(cfg.agotamiento * f) end,
+    destructor = function(f) return "Tambaleo y roturas x" .. string.format("%.1f", 1 + (cfg.destructor - 1) * f) end,
+    resistencia = function(f) return "Agotamiento y KO en la cabeza x" .. f end,
     precision = function() return "Sin rebotes (Ojo mental)" end,
 }
 -- posición de cada aceite en la rueda: ángulo en grados (0 = derecha, sentido horario en pantalla)
@@ -654,7 +655,7 @@ local function dibujar_indicador(W, H, k)
     for _, a in ipairs(MENU) do
         if activo(a.id) then
             local x2 = fuerza(a.id) == 2 and "  x2" or ""
-            ficha(a.id, a.nombre .. x2, restante(a.id) / cfg.duracion, mmss(restante(a.id)), fuerza(a.id) == 2 and C.caos or nil)
+            ficha(a.id, a.nombre .. x2, restante(a.id) / duracion_de(a.id), mmss(restante(a.id)), fuerza(a.id) == 2 and C.caos or nil)
         end
     end
     if caos() then
@@ -751,9 +752,9 @@ re.on_draw_ui(function()
     c, cfg.duracion = imgui.slider_int("Duración (s)", cfg.duracion, 30, 300)
     c, cfg.afinidad = imgui.slider_int("Afinidad (+%)", cfg.afinidad, 5, 60)
     c, cfg.destructor = imgui.slider_float("Destructor (x)", cfg.destructor, 1.0, 2.0)
-    c, cfg.destructor_ko = imgui.slider_float("Destructor: KO en cortes a la cabeza", cfg.destructor_ko, 0, 20)
-    c, cfg.ko = imgui.slider_float("Resistencia: KO por golpe", cfg.ko, 0, 20)
-    c, cfg.agotamiento = imgui.slider_float("Agotamiento por golpe", cfg.agotamiento, 0, 20)
+    c, cfg.res_ko = imgui.slider_float("Resistencia: KO en cortes a la cabeza", cfg.res_ko, 0, 20)
+    c, cfg.res_agotamiento = imgui.slider_float("Resistencia: agotamiento por golpe", cfg.res_agotamiento, 0, 20)
+    c, cfg.res_duracion = imgui.slider_int("Resistencia: duración (s)", cfg.res_duracion, 15, 300)
     c, cfg.solo_mision = imgui.checkbox("Solo dentro de misiones", cfg.solo_mision)
     c, cfg.invertir_y = imgui.checkbox("Invertir arriba/abajo del stick en la rueda", cfg.invertir_y)
     imgui.text(string.format("Stick derecho: %.2f, %.2f  (lectura: %s)", stick.x or 0, stick.y or 0, stick.fuente))
