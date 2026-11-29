@@ -16,12 +16,12 @@ local cfg = {
     pad1 = "LB",             -- LB
     pad2 = "RS",             -- clic del stick derecho
     usos = 5,                -- aceites de cada tipo por misión
-    duracion = 120,          -- segundos
+    duracion = 60,           -- segundos
     afinidad = 20,           -- +% de afinidad
     destructor = 1.15,       -- multiplicador de tambaleo/rotura
     res_ko = 2.5,            -- aceite resistencia: KO en cada corte de espada a la cabeza
     res_agotamiento = 2,     -- aceite resistencia: agotamiento añadido por golpe
-    res_duracion = 60,       -- aceite resistencia: segundos (la mitad que los demás)
+    res_duracion = 60,       -- aceite resistencia: segundos
     solo_mision = false,     -- true = solo se abre dentro de una misión
     invertir_y = false,      -- si arriba/abajo del stick salen al revés en la rueda
     informe_auto = false,    -- true = guarda el informe de diagnóstico solo tras 8 golpes
