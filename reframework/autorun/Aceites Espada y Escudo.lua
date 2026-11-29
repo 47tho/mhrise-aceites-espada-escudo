@@ -17,8 +17,8 @@ local cfg = {
     pad2 = "RS",             -- clic del stick derecho
     usos = 5,                -- aceites de cada tipo por misión
     duracion = 120,          -- segundos
-    afinidad = 30,           -- +% de afinidad
-    destructor = 1.2,        -- multiplicador de tambaleo/rotura
+    afinidad = 20,           -- +% de afinidad
+    destructor = 1.15,       -- multiplicador de tambaleo/rotura
     res_ko = 2.5,            -- aceite resistencia: KO en cada corte de espada a la cabeza
     res_agotamiento = 2,     -- aceite resistencia: agotamiento añadido por golpe
     res_duracion = 60,       -- aceite resistencia: segundos (la mitad que los demás)
@@ -495,7 +495,7 @@ local COLOR_ACEITE = {
 }
 local EFECTO = {
     afinidad = function(f) return "+" .. cfg.afinidad * f .. "% afinidad" end,
-    destructor = function(f) return "Tambaleo y roturas x" .. string.format("%.1f", 1 + (cfg.destructor - 1) * f) end,
+    destructor = function(f) return "Tambaleo y roturas x" .. string.format("%.2f", 1 + (cfg.destructor - 1) * f) end,
     resistencia = function(f) return "Agotamiento y KO en la cabeza x" .. f end,
     precision = function() return "Sin rebotes (Ojo mental)" end,
 }
