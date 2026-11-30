@@ -2,6 +2,8 @@
 
 Trae a Rise los aceites de la Espada y escudo de **Monster Hunter Generations Ultimate**, con una rueda radial para elegirlos desde el mando. Es un script Lua para REFramework.
 
+**Descarga:** [Nexus Mods](https://www.nexusmods.com/monsterhunterrise/mods/4138) · [Releases de GitHub](https://github.com/47tho/mhrise-aceites-espada-escudo/releases)
+
 *English summary below.*
 
 ## Aceites
@@ -70,6 +72,8 @@ Brings the Sword and Shield oils from *MH Generations Ultimate* to *MH Rise: Sun
 - Applying an oil with your weapon drawn plays the Destroyer Oil Silkbind animation. It doesn't use a Wirebug or trigger the Chaos Oil.
 - **Precision oil:** Mind's Eye, so your attacks don't bounce.
 - **Chaos oil:** triggered by Rise's Destroyer Oil Silkbind. It grants all four effects and doubles the active oil.
+
+Download: [Nexus Mods](https://www.nexusmods.com/monsterhunterrise/mods/4138).
 
 Open the radial menu with **LB + right stick click** (F5 on keyboard), pick an oil with the right stick and apply it with A. Requires REFramework. The interface is in Spanish.
 
