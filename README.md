@@ -10,13 +10,14 @@ Trae a Rise los aceites de la Espada y escudo de **Monster Hunter Generations Ul
 |---|---|
 | **Afinidad** | +20 % de probabilidad de crítico |
 | **Destructor** | Tambaleo y rotura de partes x1,15 |
-| **Resistencia** | Agota antes al monstruo y añade aturdimiento (KO) a los cortes de espada en la cabeza |
+| **Resistencia** | Agota antes al monstruo y añade aturdimiento (KO) a los cortes de espada en la cabeza, con su efecto visual. El efecto aparece después del primer golpe de escudo a la cabeza de cada misión, porque el mod lo copia de ese golpe |
 | **Precisión** | Ojo mental: tus golpes no rebotan |
 | **Caos** | Se activa con la técnica de seda **Aceite destructor** de Rise. Mientras dura tienes los efectos de los cuatro aceites, y el aceite normal que tengas activo **se duplica** (por ejemplo, +40 % de afinidad) |
 
 - 5 aceites de cada tipo por misión. Cada uno dura 1 minuto.
 - Solo puede haber un aceite normal activo a la vez, más el del caos.
 - Solo con Espada y escudo.
+- Al aplicar un aceite con el arma desenfundada, el cazador hace la animación de la técnica Aceite destructor. No gasta cordóptero ni activa el aceite del caos. Con el arma enfundada, el aceite se aplica sin animación. Esto se puede cambiar en el panel.
 
 ## Controles
 
@@ -66,6 +67,7 @@ Brings the Sword and Shield oils from *MH Generations Ultimate* to *MH Rise: Sun
 - **Destroyer oil:** part and flinch damage x1.15.
 - **Stamina oil:** exhaust, plus KO on sword hits to the head.
 - Each oil lasts 1 minute.
+- Applying an oil with your weapon drawn plays the Destroyer Oil Silkbind animation. It doesn't use a Wirebug or trigger the Chaos Oil.
 - **Precision oil:** Mind's Eye, so your attacks don't bounce.
 - **Chaos oil:** triggered by Rise's Destroyer Oil Silkbind. It grants all four effects and doubles the active oil.
 

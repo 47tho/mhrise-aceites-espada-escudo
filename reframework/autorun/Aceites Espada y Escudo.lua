@@ -19,12 +19,13 @@ local cfg = {
     duracion = 60,           -- segundos
     afinidad = 20,           -- +% de afinidad
     destructor = 1.15,       -- multiplicador de tambaleo/rotura
-    res_ko = 2.5,            -- aceite resistencia: KO en cada corte de espada a la cabeza
+    res_ko = 3,              -- aceite resistencia: KO en cada corte de espada a la cabeza
     res_agotamiento = 2,     -- aceite resistencia: agotamiento añadido por golpe
     res_duracion = 60,       -- aceite resistencia: segundos
     solo_mision = false,     -- true = solo se abre dentro de una misión
     invertir_y = false,      -- si arriba/abajo del stick salen al revés en la rueda
     informe_auto = false,    -- true = guarda el informe de diagnóstico solo tras 8 golpes
+    animacion = "nodo",      -- al aplicar: "nodo" (acción completa), "solo" (solo animación) o "ninguna"
 }
 do
     local ok, d = pcall(json.load_file, CFG_FILE)
@@ -146,6 +147,57 @@ local function actualizar_caos(p)
     end
 end
 
+-------------------------------------------------------------------- animación al aplicar un aceite
+-- Se lanza la acción de la técnica de seda Aceite destructor (nodo del árbol de comportamiento
+-- "atk.Atk_wire A_Oil_MR.main", visto en el registro), pero sin activar el aceite del juego,
+-- así que no cuenta como aceite del caos.
+local NODO_ACEITE = 2162233129
+local NODO_ACEITE_NOMBRE = "atk.Atk_wire A_Oil_MR.main"
+local anim = { lanzado = -100, resultado = "sin usar" }
+
+local function arbol(p)
+    local ok, bt = pcall(function()
+        return p:call("get_GameObject"):call("getComponent(System.Type)", sdk.typeof("via.behaviortree.BehaviorTree"))
+    end)
+    return ok and bt or nil
+end
+
+local function animar_aceite()
+    if cfg.animacion == "ninguna" then return end
+    local p = jugador()
+    local bt = p and arbol(p)
+    if not bt then anim.resultado = "no encontré el árbol de comportamiento"; return end
+    local okn, nombre = pcall(bt.call, bt, "getCurrentNodeName", 0)
+    nombre = okn and tostring(nombre) or ""
+    if not nombre:find("^atk%.") then anim.resultado = "arma enfundada: sin animación"; return end
+    anim.lanzado = os.clock()
+    if cfg.animacion == "nodo" then
+        local info = nil
+        pcall(function() info = ValueType.new(sdk.find_type_definition("via.behaviortree.SetNodeInfo")) end)
+        local ok1 = pcall(bt.call, bt, "setCurrentNode(System.UInt64, System.UInt32, via.behaviortree.SetNodeInfo)", NODO_ACEITE, 0, info)
+        if ok1 then anim.resultado = "acción lanzada (nodo)"; return end
+        local ok2 = pcall(bt.call, bt, "setCurrentNode(System.String, System.UInt32, via.behaviortree.SetNodeInfo)", NODO_ACEITE_NOMBRE, 0, info)
+        if ok2 then anim.resultado = "acción lanzada (nombre)"; return end
+    end
+    -- solo la animación (o si falla lo anterior)
+    local ok3 = pcall(function()
+        local layer = p:call("get_GameObject"):call("getComponent(System.Type)", sdk.typeof("via.motion.Motion")):call("getLayer", 0)
+        layer:call("changeMotion(System.UInt32, System.UInt32, System.Single, System.Single, via.motion.InterpolationMode, via.motion.InterpolationCurve)", 100, 183, 0.0, 8.0, 2, 0)
+    end)
+    anim.resultado = ok3 and "solo animación" or "no se pudo animar"
+end
+
+-- mientras dura la animación lanzada por el mod, el juego no activa su aceite (ni el del caos)
+do
+    local SSt = td("snow.player.ShortSword")
+    local m = SSt and SSt:get_method("setOilBuff")
+    if m then
+        sdk.hook(m, function(args)
+            if os.clock() - anim.lanzado < 4 then return sdk.PreHookResult.SKIP_ORIGINAL end
+        end, function(r) return r end)
+    end
+end
+
 local function duracion_de(id) return id == "resistencia" and cfg.res_duracion or cfg.duracion end
 
 local function usar(id)
@@ -185,6 +237,12 @@ local campo_cabeza = existe(bf("IsHitStunMeatDamage")) and bf("IsHitStunMeatDama
 local campos_dano = {}
 for _, n in ipairs({ "PhysicalDamage", "ElementDamage" }) do if existe(bf(n)) then table.insert(campos_dano, bf(n)) end end
 local stats = { golpes = 0, crit = 0, golpes_aceite = 0, crit_aceite = 0 }
+-- campos de "cómo se ve" el golpe; se aprenden de un golpe de escudo a la cabeza
+local CAMPOS_MARCA = {}
+for _, n in ipairs({ "BaseHitMarkType", "ForceHitUiType", "IsForceCallHitUI" }) do
+    if existe(bf(n)) then table.insert(CAMPOS_MARCA, bf(n)) end
+end
+local marca_ko = {}
 local prueba_dano = false
 local total_golpes = 0
 
@@ -224,6 +282,20 @@ local function en_golpe(info)
         diag.destructor = (#campos_rotura > 0) or "no encontré campos de tambaleo/rotura"
     end
 
+    -- aprende cómo marca el juego un golpe con KO a la cabeza (escudo): esos valores se copian
+    -- a los cortes con el aceite resistencia para que salga el efecto de aturdimiento
+    if campo_stun and campo_cabeza then
+        local okh, cabeza = pcall(info.get_field, info, campo_cabeza)
+        local oks, st = pcall(info.get_field, info, campo_stun)
+        if okh and cabeza and oks and type(st) == "number" and st > 0 then
+            for _, campo in ipairs(CAMPOS_MARCA) do
+                local ok, v = pcall(info.get_field, info, campo)
+                if ok and v ~= nil then marca_ko[campo] = v end
+            end
+            muestra.golpe_ko_juego = true
+        end
+    end
+
     -- aceite resistencia: agotamiento en todos los golpes y KO en los cortes de espada a la cabeza
     -- (el escudo ya hace KO por su cuenta, así que a sus golpes no se les suma)
     local fr = fuerza("resistencia")
@@ -237,7 +309,10 @@ local function en_golpe(info)
             local oks, st = pcall(info.get_field, info, campo_stun)
             if okh and cabeza and oks and type(st) == "number" and st <= 0 then
                 info:set_field(campo_stun, cfg.res_ko * fr)
+                -- efecto visual de KO: se copia la marca de golpe de un golpe de escudo a la cabeza
+                for campo, v in pairs(marca_ko) do pcall(info.set_field, info, campo, v) end
                 muestra.ko_resistencia = true
+                muestra.marca_copiada = next(marca_ko) ~= nil
             end
         end
         diag.resistencia = (campo_stun and campo_agot and campo_cabeza) and true
@@ -279,7 +354,7 @@ local function en_golpe(info)
     end
 
     -- últimos 8 golpes, con los aceites que estaban activos
-    for _, n in ipairs({ campo_crit, campo_stun, campo_agot, campo_cabeza, bf("BaseHitMarkType"), bf("PhysicalDamage"), bf("ElementDamage"), campos_rotura[1] }) do
+    for _, n in ipairs({ campo_crit, campo_stun, campo_agot, campo_cabeza, bf("BaseHitMarkType"), bf("ForceHitUiType"), bf("IsForceCallHitUI"), bf("HitSoundAttr"), bf("PhysicalDamage"), bf("ElementDamage"), campos_rotura[1] }) do
         if n then local ok, v = pcall(info.get_field, info, n); if ok then muestra[n:gsub("[<>]", ""):gsub("k__BackingField", "")] = v end end
     end
     muestra.prueba_dano = prueba_dano
@@ -561,7 +636,7 @@ local function aplicar(i)
     local a = MENU[i]
     local r = usar(a.id)
     aviso(r or (a.nombre .. " aplicado"))
-    if not r then menu.abierto = false end
+    if not r then menu.abierto = false; pcall(animar_aceite) end
 end
 
 local function manejar_menu()
@@ -681,6 +756,98 @@ local function dibujar()
     if not ok then diag.interfaz = tostring(e) else diag.interfaz = true end
 end
 
+-------------------------------------------------------------------- registro de acciones (solo anota)
+-- Para encontrar la acción de la técnica de seda "Aceite destructor": anota las llamadas del
+-- cazador que cambian de acción y los cambios de animación, y marca cuándo se activa el aceite.
+local registro = {}                  -- últimos eventos
+local acc_metodos = {}               -- funciones vigiladas
+local function anotar(e)
+    e.t = string.format("%.2f", os.clock())
+    table.insert(registro, e)
+    if #registro > 300 then table.remove(registro, 1) end
+end
+local function num(a) local ok, v = pcall(sdk.to_int64, a); return ok and (v & 0xFFFFFFFF) or "?" end
+
+do
+    local vistos = {}
+    local t = td("snow.player.ShortSword")
+    while t do
+        local ok, ms = pcall(t.get_methods, t)
+        if ok and ms then
+            for _, m in ipairs(ms) do
+                local n = m:get_name()
+                local l = n:lower()
+                if not vistos[n] and (l:find("changeaction") or l:find("actionrequest") or l:find("setaction")
+                    or l:find("requestaction") or l:find("changemotion")) then
+                    vistos[n] = true
+                    local clave = t:get_full_name() .. "::" .. n
+                    local okh = pcall(sdk.hook, m, function(args)
+                        local p = jugador()
+                        local yo = sdk.to_managed_object(args[2])
+                        if p and yo and p:get_address() == yo:get_address() then
+                            anotar({ f = clave, a1 = num(args[3]), a2 = num(args[4]), a3 = num(args[5]) })
+                        end
+                    end, function(r) return r end)
+                    if okh then table.insert(acc_metodos, clave) end
+                end
+            end
+        end
+        t = t:get_parent_type()
+    end
+end
+
+-- animación actual (capa 0 del componente via.motion.Motion del cazador)
+local mot_prev, oil_prev, nodo_prev = nil, false, nil
+local function componente(p, tipo)
+    local go = p:call("get_GameObject")
+    return go:call("getComponent(System.Type)", sdk.typeof(tipo))
+end
+local function capa_animacion(p)
+    local ok, layer = pcall(function() return componente(p, "via.motion.Motion"):call("getLayer", 0) end)
+    return ok and layer or nil
+end
+local function vigilar_animacion(p)
+    local layer = capa_animacion(p)
+    if layer then
+        local okb, bank = pcall(layer.call, layer, "get_MotionBankID")
+        local okm, id = pcall(layer.call, layer, "get_MotionID")
+        local clave = tostring(okb and bank or "?") .. "/" .. tostring(okm and id or "?")
+        if clave ~= mot_prev then mot_prev = clave; anotar({ animacion = clave }) end
+    end
+    -- nodo actual del árbol de comportamiento (la "acción" que decide el juego)
+    local okt, bt = pcall(componente, p, "via.behaviortree.BehaviorTree")
+    if okt and bt then
+        local okn, nid = pcall(bt.call, bt, "getCurrentNodeID", 0)
+        local okname, nname = pcall(bt.call, bt, "getCurrentNodeName", 0)
+        local clave = tostring(okn and nid or "?") .. " " .. tostring(okname and nname or "")
+        if clave ~= nodo_prev then nodo_prev = clave; anotar({ nodo = clave }) end
+    end
+    local okb, on = pcall(p.call, p, "get_IsOilBuff")
+    on = okb and on or false
+    if on and not oil_prev then anotar({ marca = "SE ACTIVA EL ACEITE DESTRUCTOR (técnica de seda)" }) end
+    oil_prev = on
+end
+
+-- prueba: reproducir solo la animación de la técnica (banco 100, animación 183, vista en el registro)
+local prueba_anim_resultado = "sin probar"
+local function probar_animacion()
+    local p = jugador()
+    if not con_espada(p) then prueba_anim_resultado = "equipa Espada y escudo"; return end
+    local layer = capa_animacion(p)
+    if not layer then prueba_anim_resultado = "no encontré la capa de animación"; return end
+    local intentos = {
+        { "changeMotion(System.UInt32, System.UInt32, System.Single, System.Single, via.motion.InterpolationMode, via.motion.InterpolationCurve)", { 100, 183, 0.0, 8.0, 2, 0 } },
+        { "changeMotion(System.UInt32, System.UInt32, System.Single)", { 100, 183, 0.0 } },
+    }
+    local errores = {}
+    for _, it in ipairs(intentos) do
+        local ok, e = pcall(layer.call, layer, it[1], table.unpack(it[2]))
+        if ok then prueba_anim_resultado = "OK con " .. it[1]; anotar({ prueba = prueba_anim_resultado }); return end
+        table.insert(errores, tostring(e))
+    end
+    prueba_anim_resultado = "falló: " .. table.concat(errores, " | ")
+end
+
 -------------------------------------------------------------------- informe de diagnóstico
 local function informe()
     local r = {
@@ -695,6 +862,15 @@ local function informe()
         busqueda = {},
         campos_jugador = {},
         campos_mando = campos_mando,
+        marca_ko_aprendida = marca_ko,
+        tipos_marca = enum_vals(td("snow.enemy.EnemyDef.BaseHitMarkType")),
+        tipos_hit_ui = enum_vals(td("snow.hit.HitUiType")),
+        acciones_vigiladas = acc_metodos,
+        registro_acciones = registro,
+        metodos_accion = metodos(td("snow.player.ShortSword"), "action"),
+        metodos_arbol = metodos(td("via.behaviortree.BehaviorTree"), nil),
+        metodos_capa = metodos(td("via.motion.TreeLayer"), "motion"),
+        prueba_animacion = prueba_anim_resultado,
         campo_stick_r = campo_stick_r,
         stick = stick,
     }
@@ -727,7 +903,7 @@ re.on_frame(function()
         end
         manejar_menu()
         local p = jugador()
-        if con_espada(p) then actualizar_caos(p) end
+        if con_espada(p) then actualizar_caos(p); pcall(vigilar_animacion, p) end
         if con_espada(p) then leer_afinidad(p) end
         if cfg.informe_auto and not informe_auto and total_golpes >= 8 then informe_auto = true; informe() end
         dibujar()
@@ -772,6 +948,16 @@ re.on_draw_ui(function()
     imgui.text("Ojo mental: " .. (nombre_ojo and (nombre_ojo .. " (id " .. id_ojo .. ")") or "no encontrado"))
     imgui.text("Campos de tambaleo/rotura: " .. (#campos_rotura > 0 and table.concat(campos_rotura, ", ") or "ninguno"))
     imgui.text("Golpes registrados: " .. total_golpes .. " (el informe guarda los 8 últimos)")
+    imgui.text("Registro de acciones: " .. #registro .. " eventos, animación " .. tostring(mot_prev))
+    imgui.text("Nodo actual: " .. tostring(nodo_prev))
+    if imgui.button("Prueba: reproducir la animación de Aceite destructor") then probar_animacion() end
+    imgui.text("Resultado: " .. prueba_anim_resultado)
+    local MODOS = { "nodo", "solo", "ninguna" }
+    local NOMBRES_MODO = { "Acción completa de la técnica", "Solo la animación", "Sin animación" }
+    local im = 1
+    for i, m in ipairs(MODOS) do if m == cfg.animacion then im = i end end
+    c, im = imgui.combo("Animación al aplicar un aceite", im, NOMBRES_MODO); cfg.animacion = MODOS[im]
+    imgui.text("Última animación: " .. anim.resultado)
     local function pct(a, b) return b > 0 and math.floor(a * 100 / b) or 0 end
     imgui.text(string.format("Críticos sin aceite afinidad: %d de %d golpes (%d por ciento)",
         stats.crit - stats.crit_aceite, stats.golpes - stats.golpes_aceite,
